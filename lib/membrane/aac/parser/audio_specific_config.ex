@@ -7,12 +7,18 @@ defmodule Membrane.AAC.Parser.AudioSpecificConfig do
 
   alias Membrane.AAC
 
+  @type parse_error ::
+          :too_short
+          | {:unsupported_audio_object_type_id, 0..31}
+          | {:unsupported_sampling_frequency_id, 13..14}
+          | {:unsupported_channel_config_id, 8..15}
+
   @spec generate_audio_specific_config(AAC.t()) :: binary()
   def generate_audio_specific_config(stream_format) do
-    aot = AAC.profile_to_aot_id(stream_format.profile)
+    aot = AAC.profile_to_aot_id!(stream_format.profile)
     frequency_id = AAC.sample_rate_to_sampling_frequency_id(stream_format.sample_rate)
-    channel_config_id = AAC.channels_to_channel_config_id(stream_format.channels)
-    frame_length_id = AAC.samples_per_frame_to_frame_length_id(stream_format.samples_per_frame)
+    channel_config_id = AAC.channels_to_channel_config_id!(stream_format.channels)
+    frame_length_id = AAC.samples_per_frame_to_frame_length_id!(stream_format.samples_per_frame)
 
     depends_on_core_coder = 0
     extension_flag = 0
@@ -25,30 +31,67 @@ defmodule Membrane.AAC.Parser.AudioSpecificConfig do
 
   @spec parse_audio_specific_config(binary()) :: AAC.t()
   def parse_audio_specific_config(audio_specific_config) do
-    <<profile::5, frequency_id::4, audio_specific_config_rest::bitstring>> = audio_specific_config
+    case parse(audio_specific_config) do
+      {:ok, stream_format} ->
+        stream_format
 
-    custom_frequency_length = if frequency_id == 15, do: 24, else: 0
+      {:error, reason} ->
+        raise "Cannot parse Audio Specific Config #{inspect(audio_specific_config)}: " <>
+                inspect(reason)
+    end
+  end
 
-    <<custom_frequency::integer-size(^custom_frequency_length), channel_config_id::4,
-      frame_length_id::1, _rest::bits>> = audio_specific_config_rest
+  @doc """
+  Parses an Audio Specific Config.
 
-    sample_rate =
-      if frequency_id == 15,
-        do: custom_frequency,
-        else: AAC.sampling_frequency_id_to_sample_rate(frequency_id)
+  Returns an error when the config is too short or when `Membrane.AAC` has no counterpart
+  for its audio object type, sampling frequency or channel configuration.
+  """
+  @spec parse(binary()) :: {:ok, AAC.t()} | {:error, parse_error()}
+  def parse(audio_specific_config) do
+    with <<aot_id::5, frequency_id::4, rest::bitstring>> <- audio_specific_config,
+         custom_frequency_length = if(frequency_id == 15, do: 24, else: 0),
+         <<custom_frequency::integer-size(^custom_frequency_length), channel_config_id::4,
+           frame_length_id::1, _rest::bits>> <- rest,
+         {:ok, profile} <- parse_profile(aot_id),
+         {:ok, sample_rate} <- parse_sample_rate(frequency_id, custom_frequency),
+         {:ok, channels} <- parse_channels(channel_config_id) do
+      {:ok,
+       %AAC{
+         profile: profile,
+         mpeg_version: 4,
+         sample_rate: sample_rate,
+         channels: channels,
+         encapsulation: :none,
+         samples_per_frame: AAC.frame_length_id_to_samples_per_frame!(frame_length_id),
+         config: {:audio_specific_config, audio_specific_config}
+       }}
+    else
+      {:error, reason} -> {:error, reason}
+      too_short when is_bitstring(too_short) -> {:error, :too_short}
+    end
+  end
 
-    %AAC{
-      profile: AAC.aot_id_to_profile(profile),
-      mpeg_version: 4,
-      sample_rate: sample_rate,
-      channels:
-        case AAC.channel_config_id_to_channels(channel_config_id) do
-          :AOT_specific -> nil
-          channels -> channels
-        end,
-      encapsulation: :none,
-      samples_per_frame: AAC.frame_length_id_to_samples_per_frame(frame_length_id),
-      config: {:audio_specific_config, audio_specific_config}
-    }
+  defp parse_profile(aot_id) do
+    case AAC.aot_id_to_profile(aot_id) do
+      {:ok, profile} -> {:ok, profile}
+      :error -> {:error, {:unsupported_audio_object_type_id, aot_id}}
+    end
+  end
+
+  defp parse_sample_rate(frequency_id, custom_frequency) do
+    case AAC.sampling_frequency_id_to_sample_rate(frequency_id) do
+      {:ok, :explicit} -> {:ok, custom_frequency}
+      {:ok, sample_rate} -> {:ok, sample_rate}
+      :error -> {:error, {:unsupported_sampling_frequency_id, frequency_id}}
+    end
+  end
+
+  defp parse_channels(channel_config_id) do
+    case AAC.channel_config_id_to_channels(channel_config_id) do
+      {:ok, :AOT_specific} -> {:ok, nil}
+      {:ok, channels} -> {:ok, channels}
+      :error -> {:error, {:unsupported_channel_config_id, channel_config_id}}
+    end
   end
 end

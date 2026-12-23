@@ -70,10 +70,10 @@ defmodule Membrane.AAC.Parser.ADTS do
       end
 
     stream_format = %AAC{
-      profile: AAC.aot_id_to_profile(profile_id + 1),
-      mpeg_version: AAC.mpeg_version_id_to_mpeg_version(mpeg_version_id),
-      sample_rate: AAC.sampling_frequency_id_to_sample_rate(sampling_frequency_id),
-      channels: AAC.channel_config_id_to_channels(channel_config_id),
+      profile: AAC.aot_id_to_profile!(profile_id + 1),
+      mpeg_version: AAC.mpeg_version_id_to_mpeg_version!(mpeg_version_id),
+      sample_rate: AAC.sampling_frequency_id_to_sample_rate!(sampling_frequency_id),
+      channels: AAC.channel_config_id_to_channels!(channel_config_id),
       frames_per_buffer: aac_frames_cnt + 1,
       samples_per_frame: state.samples_per_frame,
       encapsulation: state.out_encapsulation
@@ -120,9 +120,9 @@ defmodule Membrane.AAC.Parser.ADTS do
   def payload_to_adts(payload, %AAC{} = stream_format) do
     frame_length = 7 + byte_size(payload)
     freq_index = stream_format.sample_rate |> AAC.sample_rate_to_sampling_frequency_id()
-    channel_config = stream_format.channels |> AAC.channels_to_channel_config_id()
-    profile = AAC.profile_to_aot_id(stream_format.profile) - 1
-    mpeg_version_id = stream_format.mpeg_version |> AAC.mpeg_version_to_mpeg_version_id()
+    channel_config = stream_format.channels |> AAC.channels_to_channel_config_id!()
+    profile = AAC.profile_to_aot_id!(stream_format.profile) - 1
+    mpeg_version_id = stream_format.mpeg_version |> AAC.mpeg_version_to_mpeg_version_id!()
 
     header = <<
       # sync
