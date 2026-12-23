@@ -59,7 +59,7 @@ defmodule Membrane.AAC.MixProject do
     [
       {:membrane_core, "~> 1.0"},
       {:bunch, "~> 1.0"},
-      {:membrane_aac_format, "~> 0.8.0"},
+      {:membrane_aac_format, "~> 0.9.0"},
       {:membrane_file_plugin, "~> 0.16.0", only: :test},
 
       # Dev
